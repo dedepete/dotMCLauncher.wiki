@@ -26,7 +26,7 @@
 
 ```csharp
 dotMCLauncher.Versioning.RawVersionListManifest versionList = 
-                                               dotMCLauncher.Versioning.RawVersionListManifest.ParseList(fileContents);
+                                              dotMCLauncher.Versioning.RawVersionListManifest.ParseList(fileContents);
 ```
 `string fileContents` - содержимое файла или ответа сервера со списком доступных к загрузке версий.
 
