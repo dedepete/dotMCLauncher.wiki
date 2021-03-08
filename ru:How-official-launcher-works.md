@@ -4,7 +4,7 @@
 Сперва лаунчер [работает со списком версий](#Работа-со-списком-версий), доступных к загрузке с сервера. Если список отсутствует или [не соответствует по ключевым параметрам списку на сервере](#Проверка-актуальности-списка-версий), то происходит загрузка или [создание нового](#Создание-нового-списка-версий) с последующим [сохранением в файл](#Сохранение-списка-профилей).  
 Далее лаунчер [работает со списком профилей](#Работа-со-списком-профилей). Происходит [считывание списка](#Считывание-списка-профилей) из файла со списком профилей, и если файл отсутствует или повреждён, то происходит [создание нового списка](#Создание-списка-профилей) с одним базовым профилем с последующим [сохранением в файл](#Сохранение-списка-профилей). Пользователь может добавлять, [редактировать](#Получение-профиля-из-списка), и [удалять](#Удаление-профиля-из-списка) профили из списка.  
 В профиле [хранится конфигурация](#Работа-с-профилем) запуска игры, в том числе и сведения о выбранной версии игры. Можно сказать, что лаунчер запускает определённый профиль игры.  
-Пользователь решает запустить игру с указанной версией игры и конфигурацией. Лаунчер проверяет наличие и целостность файлов версии игры, библиотек, ресурсов игры и при необходимости производит скачивание необходимых файлов. Происходит формирование строки запуска из исполняемого файла среды Java и аргументов.  
+Пользователь решает запустить игру с указанной версией игры и конфигурацией. Лаунчер [проверяет наличие и целостность файлов](#Проверка-файлов-версии-игры) версии игры, библиотек, ресурсов игры и при необходимости производит скачивание необходимых файлов. Происходит [формирование строки запуска](#Построение-командной-строки) из исполняемого файла среды Java и аргументов.  
  
 ## Оглавление
 
@@ -22,9 +22,10 @@
     * [Удаление профиля из списка](#Удаление-профиля-из-списка)  
     * [Сохранение списка профилей](#Сохранение-списка-профилей)
 * [Работа с профилем](#Работа-с-профилем)
-* Работа с версией игры  
-* Работа со списком ресурсов  
-* Запуск игры  
+* [Запуск игры](#Запуск-игры)  
+    * [Получение, хранение и работа манифеста версии](#Получение,-хранение-и-работа-манифеста-версии)  
+    * [Проверка файлов версии игры](#Проверка-файлов-версии-игры)
+    * [Построение командной строки](#Построение-командной-строки)
 
 ## Работа со списком версий
 
@@ -150,7 +151,7 @@ if (profileManager.TryGetValue(id, out profile)) {
 
 Профили используются для хранения конфигурации запуска игры. Это упрощает создание отдельных клиентов, тестирование версий и т.п.  
 
-| Переменная              | Тип                         | Описание |
+| Свойство                | Тип                         | Описание |
 |-------------------------|-----------------------------|----------| 
 | `Id`                    | `string`                    | Идентификатор профиля. *Только для чтения* <br><br> Можно изменить при помощи `profileManager.ChangeProfileId(oldId, newId)` | 
 | `Name`                  | `string`                    | Название профиля <br><br> Может быть пустым, тогда для названия профиля используется либо заранее заготовленный текст в зависимости от выбранного `Type`, либо `Id` | 
@@ -161,7 +162,222 @@ if (profileManager.TryGetValue(id, out profile)) {
 | `Created`               | `DateTime`                  | Отметка о создании профиля |
 | `LastUsed`              | `DateTime`                  | Отметка о последнем выборе этого профиля  <br><br> Используется для определения лаунчером последнего выбранного профиля |
 | `GameDirectory`         | `string`                    | Рабочая папка игры <br><br> Если `null` или `string.Empty`, используется значение по-умолчанию лаунчера | 
-| `JavaDirectory`         | `string`                    | Директория с исполняемой средой Java (`\bin\`) <br><br> Если `null` или `string.Empty`, используется значение по-умолчанию лаунчера | 
+| `JavaDirectory`         | `string`                    | Вопреки названию, путь до исполняемого файла среды Java (`\bin\java.exe`) <br><br> Если `null` или `string.Empty`, используется значение по-умолчанию лаунчера | 
 | `JavaArguments`         | `string`                    | Аргументы, передаваемые исполняемому файлу Java <br><br> Если `null` или `string.Empty`, используется значение по-умолчанию лаунчера | 
 | `LogConfiguration`      | `string`                    | _Реализован для совместимости. Назначение неизвестно_ |
 | `IsLogConfigurationXml` | `bool`                      | _Реализован для совместимости. Назначение неизвестно_ |
+
+## Запуск игры
+
+Сведения о файлах игры, таких как JAR-файл версии, библиотеки и ресурсы хранятся в так называемом манифесте версии, который необходимо загрузить в первую очередь.
+
+### Получение, хранение и работа манифеста версии
+
+Ссылку на загрузку манифеста версии можно получить из списка версий.
+
+```csharp
+dotMCLauncher.Versioning.RawVersionListManifestEntry manifest = versionList.GetVersion(id);
+```
+
+`dotMCLauncher.Versioning.RawVersionListManifest versionList` - список версий, полученный с сервера;
+`string id` - идентификатор версии, манифест который необходимо получить.
+
+`dotMCLauncher.Versioning.RawVersionListManifestEntry` содержит в себе переменную `string ManifestUrl`, которая является ссылкой на загрузку манифеста версии, содержащегося в JSON-файле.  
+
+Под одну версию выделяется одна директория. Таким образом, это должно выглядеть следующим образом
+
+```
+- versions
+ \- version1
+   \- version1.json
+ \- version2
+   \- version2.json
+ ...
+```
+
+Содержимого этого файла необходимо десериализировать в манифест.
+
+```csharp
+dotMCLauncher.Versioning.VersionManifest versionManifest = dotMCLauncher.Versioning.VersionManifest.ParseFromDirectory(directoryInfo);
+```
+
+`System.IO.DirectoryInfo directoryInfo` - `DirectoryInfo` директории версии игры.
+
+### Проверка файлов версии игры
+
+Версии могут наследовать некоторые свойства других версий (например, Minecraft Forge наследует библиотеки версии, под которую создавался), поэтому в первую очередь необходимо убедиться в том, что родительская версия доступна к работе. Выполнять проверку необходимо до тех пор, пока `InheritsFrom` не станет `null`. Это будет означать, что мы добрались до основной версии.
+
+```
+if (versionManifest.InheritsFrom != null) {
+    // Версия нуждается в загрузке свойств своего родителя
+    versionManifest = dotMCLauncher.Versioning.VersionManifest.ParseFromDirectory(directoryInfo, parseParent);
+} else {
+    // Версия является самостоятельной
+}
+```
+
+`dotMCLauncher.Versioning.VersionManifest versionManifest` - манифест, в котором свойства родителя ещё не наследуются;
+`System.IO.DirectoryInfo directoryInfo` - `DirectoryInfo` директории версии игры;
+`bool parseParent` - `true` включает наследование свойств, избавляя от ручной работы по их комбинированию. В наследуемых версиях родитель становится доступен через `VersionManifest InheritableVersionManifest`.
+
+Как правило, необходимо загружать только один JAR-файл версии, который находится в последнем родителе.
+
+Получить ссылку на загрузку можно так:
+
+```csharp
+string url = lastParentVersionManifest.GetClientDownloadUrl();
+```
+
+Получить информацию о библиотеках можно следующим образом:
+
+```csharp
+StringBuilder librariesToUse = new StringBuilder();
+
+RuleConditions conditions = new RuleConditions {
+    OsConditions = new OsConditions {
+        Name = "windows",
+        Version = "^10\\."
+    }
+};
+
+foreach (Library library in selectedVersionManifest.Libraries.Where(lib =>
+                    lib.IsAllowed(conditions) ||
+                    lib.IsAllowed(conditions) && lib.IsNativesFor("windows"))) {
+    librariesToUse.Append(pathToLibrariesDirectory +
+                    @"\" +
+                    library.Path.Replace('/', '\\') + ";");
+}
+
+// JAR-файл версии является библиотекой тоже
+librariesToUse.Append(string.Format(@"{0}\{1}\{1}.jar",
+                pathToVersionDirectory,
+                selectedVersionManifest.VersionId));
+```
+
+_TODO: Дописать про загрузку ресурсов_
+
+### Построение командной строки
+
+```csharp
+Dictionary<string, string> gameArgumentDictionary, jvmArgumentDictionary;
+
+try {
+    javaArguments =
+                    (selectedProfile.JavaArguments ?? launcherDefaultJvmArguments) + " ";
+
+    JObject properties = new JObject {
+        new JProperty("dotMCLauncher", new JArray("dotMCLauncher"))
+    };
+
+    selectedVersionManifest = VersionManifest.ParseFromDirectory(new DirectoryInfo(versionDirectoryPath)));
+
+    gameArgumentDictionary = new Dictionary<string, string> {
+        {
+            "auth_player_name", playerName
+        }, {
+            "version_name", selectedVersionManifest.VersionId
+        }, {
+            "game_directory", workingDirectory
+        }, {
+            "assets_root", assetsRoot
+        }, {
+            "game_assets", legacyAssetsDirectory
+        }, {
+            "assets_index_name", selectedVersionManifest.GetBaseAssetsId()
+        }, {
+            "version_type", selectedVersionManifest.ReleaseType
+        }, {
+            "auth_session", authSession
+        }, {
+            "auth_access_token", authAccessToken
+        }, {
+            "auth_uuid", authUuid
+        }, {
+            "user_properties",
+            properties.ToString(Formatting.None)
+        }, {
+            "user_type", "offline"
+        }
+    };
+    jvmArgumentDictionary = new Dictionary<string, string> {
+        {
+            "natives_directory", nativesDirectory)
+        }, {
+            "launcher_name", "dotMCLauncher"
+        }, {
+            "launcher_version", "dotMCLauncher"
+        }, {
+            "classpath", librariesToUse.ToString()
+        }
+    };
+
+} catch (Exception exception) {
+    if (exception is VersionManifestNotFoundException || exception is VersionManifestCorruptedException ||
+        exception is IOException) {
+        throw;
+    }
+
+    throw new Exception("Caught an unhandled exception during arguments initialization.", exception);
+}
+
+string gameArguments, jvmArguments;
+
+try {
+    if (selectedVersionManifest.Type == VersionManifestType.V2) {
+        RuleConditions requiredRule = new RuleConditions {
+            OsConditions = new OsConditions {
+                Name = "windows",
+                Version = "^10\\."
+            }
+        };
+
+        try {
+            if (selectedProfile.Resolution != null &&
+                (selectedProfile.Resolution.Width != 854 || selectedProfile.Resolution.Height != 480)) {
+                requiredRule.FeatureConditions = new FeatureConditions {
+                    IsForCustomResolution = true
+                };
+                gameArgumentDictionary.Add("resolution_width",
+                    selectedProfile.Resolution.Width.ToString());
+                gameArgumentDictionary.Add("resolution_height",
+                    selectedProfile.Resolution.Height.ToString());
+            }
+        } catch (Exception exception) {
+            throw new Exception("Caught an exception while checking for resolution arguments.", exception);
+        }
+
+        try {
+            gameArguments =
+                selectedVersionManifest.BuildArgumentsByGroup(ArgumentsGroupType.GAME,
+                    gameArgumentDictionary,
+                    requiredRule);
+            jvmArguments = javaArguments + selectedVersionManifest.BuildArgumentsByGroup(
+                               ArgumentsGroupType.JVM,
+                               jvmArgumentDictionary,
+                               requiredRule);
+        } catch (Exception exception) {
+            throw new Exception("Caught an exception while adding V2 arguments.", exception);
+        }
+    } else {
+        try {
+            string nativesPath =
+                Path.Combine(
+                    DirectoryProvider.GetSpecialMcDirectory(
+                        DirectoryProvider.SpecialClientDirectory.MC_SPECIFIC_VERSION,
+                        selectedVersion),
+                    "natives");
+            nativesPath = nativesPath.Contains(' ') ? $@"""{nativesPath}""" : nativesPath;
+            gameArguments = selectedVersionManifest.ArgumentsCollection.ToString(gameArgumentDictionary);
+            jvmArguments = javaArguments +
+                           $"-Djava.library.path={nativesPath} -cp {(librariesToUse.ToString().Contains(' ') ? $@"""{librariesToUse}""" : librariesToUse.ToString())}";
+        } catch (Exception exception) {
+            throw new Exception("Caught an exception while adding V1 arguments.", exception);
+        }
+    }
+
+} catch (Exception exception) {
+    throw new Exception("Caught an exception during argument line building.", exception);
+}
+
+Console.WriteLine($"Command line to execute: \"{selectedProfile.JavaDirectory ?? launcherDefaultJavaExecutable}\" {jvmArguments} {selectedVersionManifest.MainClass} {gameArguments}");
+```
